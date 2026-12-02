@@ -28,6 +28,12 @@
 // after the buys already decided on the same reply, so the market never
 // refuses an order for cash or weight on this data.
 //
+// A lot whose buy fill never arrives (rejected, or lost in a restarted
+// race) is dropped after one extra batch, so its symbol can trade again
+// instead of sitting blocked on a lot that holds nothing. That guard never
+// fires on the dev window (no order is ever rejected there), so it changes
+// nothing about the dev grade; it only keeps the live race from stalling.
+//
 // Sim (exact integer replay of the harness economics, validated to the
 // micro-USDC against grade-local on buy-and-hold and on house momentum):
 // dev net PnL +$12.228320, 30 trades, max drawdown -0.44%, fees $5.33,
@@ -122,6 +128,15 @@ await runBars({
       const closes = history.get(s)!;
       const close = closes[closes.length - 1]!;
       const slot = lots.get(s)!;
+
+      // A lot whose fill never arrived (rejected, or lost when a race
+      // restarts) is dropped after one extra batch, so the symbol can
+      // trade again instead of staying blocked on a lot holding nothing.
+      // On the dev window this never fires: no order is ever rejected.
+      for (const tier of ['core', 'tact'] as const) {
+        const lot = slot[tier];
+        if (lot !== null && lot.qty === null && seq - lot.bar > 1) slot[tier] = null;
+      }
 
       // Exits first: sell each open lot at its own rule, by exact qty.
       for (const tier of ['core', 'tact'] as const) {
